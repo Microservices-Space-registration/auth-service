@@ -67,6 +67,15 @@ public class RefreshTokenService {
         return new Rotation(token.getUserId(), issue(token.getUserId(), token.getFamilyId(), now));
     }
 
+    /**
+     * RN-AUTH-08: el logout revoca la familia del token enviado, es decir, la sesión entera: así tampoco queda vivo
+     * el sucesor de un token viejo. Idempotente: un token ausente, desconocido, vencido o ya revocado no es un error.
+     */
+    @Transactional
+    public void revoke(String raw) {
+        lock(raw).ifPresent(token -> repository.revokeFamily(token.getFamilyId(), clock.instant()));
+    }
+
     private Optional<RefreshToken> lock(String raw) {
         return raw == null || raw.isBlank() ? Optional.empty() : repository.findByTokenHashForUpdate(hash(raw));
     }

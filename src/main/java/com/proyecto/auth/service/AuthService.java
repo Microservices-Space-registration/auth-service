@@ -84,6 +84,11 @@ public class AuthService {
         return new AuthTokens(jwt.issue(user), rotation.refreshToken(), "Bearer", jwt.ttlSeconds());
     }
 
+    /** RN-AUTH-08: cierra la sesión del refresh token enviado. Nunca falla por el token (idempotente). */
+    public void logout(String refreshToken) {
+        refreshTokens.revoke(refreshToken);
+    }
+
     private AuthTokens tokensFor(User user) {
         return new AuthTokens(jwt.issue(user), refreshTokens.issueNewFamily(user.getId()), "Bearer", jwt.ttlSeconds());
     }

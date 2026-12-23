@@ -364,6 +364,77 @@ class AuthControllerTest {
                 .andExpect(status().isOk());
     }
 
+    // --- logout (US-AUTH-04) ---
+
+    // MockMvc reescribe la fecha ("Thu, 1 Jan 1970"), el servidor real la deja con día de dos cifras: se acepta ambas.
+    private static final org.hamcrest.Matcher<String> CLEARED_COOKIE = allOf(
+            startsWith("refresh_token=;"), containsString("Max-Age=0"), containsString("Expires=Thu, "),
+            containsString("Jan 1970 00:00:00 GMT"), containsString("Path=/api/auth"), containsString("HttpOnly"),
+            containsString("SameSite=Strict"), containsString("Secure"));
+
+    @Test
+    void US_AUTH_04_CA1_logoutConCookieEs204SinCuerpoYBorraLaCookie() throws Exception {
+        mvc.perform(post("/auth/logout").cookie(new Cookie("refresh_token", "mi-token")))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(SET_COOKIE, CLEARED_COOKIE))
+                .andExpect(content().string(""));
+
+        verify(service).logout("mi-token");
+    }
+
+    @Test
+    void US_AUTH_04_CA1_logoutConCuerpoParaClientesQueNoSonNavegador() throws Exception {
+        mvc.perform(post("/auth/logout").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"del-cuerpo\"}"))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(SET_COOKIE, CLEARED_COOKIE));
+
+        verify(service).logout("del-cuerpo");
+    }
+
+    @Test
+    void US_AUTH_04_CA2_sinTokenSigueSiendo204YBorraLaCookie() throws Exception {
+        mvc.perform(post("/auth/logout")).andExpect(status().isNoContent()).andExpect(header().string(SET_COOKIE, CLEARED_COOKIE));
+        mvc.perform(post("/auth/logout").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isNoContent());
+
+        verify(service, org.mockito.Mockito.times(2)).logout(null);
+    }
+
+    @Test
+    void borde_logoutConCookieYCuerpoUsaLaCookie() throws Exception {
+        mvc.perform(post("/auth/logout").cookie(new Cookie("refresh_token", "de-la-cookie"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"del-cuerpo\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(service).logout("de-la-cookie");
+        verify(service, never()).logout("del-cuerpo");
+    }
+
+    @Test
+    void borde_logoutNoExigeAccessTokenNiCabecerasDeIdentidad() throws Exception {
+        mvc.perform(post("/auth/logout")).andExpect(status().isNoContent()); // sin Authorization ni X-User-*
+    }
+
+    @Test
+    void borde_logoutConJsonMalformadoEs400ProblemJsonYNoLlegaAlServicio() throws Exception {
+        mvc.perform(post("/auth/logout").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(PROBLEM));
+        verify(service, never()).logout(any());
+    }
+
+    @Test
+    void borde_logoutConCuerpoQueNoEsJsonEs415() throws Exception {
+        mvc.perform(post("/auth/logout").contentType(MediaType.TEXT_PLAIN).content("algo"))
+                .andExpect(status().isUnsupportedMediaType());
+        verify(service, never()).logout(any());
+    }
+
+    @Test
+    void logoutSoloAceptaPost() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/auth/logout"))
+                .andExpect(status().isMethodNotAllowed());
+    }
+
     @Test
     void borde_otraCookieQueNoEsRefreshTokenNoCuenta() throws Exception {
         when(service.refresh(null)).thenThrow(new InvalidRefreshTokenException());

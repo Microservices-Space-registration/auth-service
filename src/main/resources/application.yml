@@ -22,6 +22,13 @@ jwt:
   access-ttl: 15m
   refresh-ttl: 7d
 
+# ADR-0008: cookie del refresh token. Secure por defecto; el compose de desarrollo sobre http usa COOKIE_SECURE=false.
+# El Path es la ruta pública que ve el navegador (el gateway publica este servicio bajo /api/auth).
+auth:
+  cookie:
+    secure: ${COOKIE_SECURE:true}
+    path: /api/auth
+
 management:
   endpoints:
     web:

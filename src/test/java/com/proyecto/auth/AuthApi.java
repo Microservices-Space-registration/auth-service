@@ -5,10 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.proyecto.auth.service.AuthTokens;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 /** Llamadas HTTP de las pruebas de integración, para no repetirlas en cada clase. */
@@ -39,6 +44,38 @@ final class AuthApi {
 
     ResponseEntity<String> refreshWithBody(String refreshToken) {
         return http.postForEntity("/auth/refresh", Map.of("refreshToken", refreshToken), String.class);
+    }
+
+    /** Como un navegador: sin cuerpo, solo la cookie. */
+    ResponseEntity<String> refreshWithCookie(String cookieValue) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add(HttpHeaders.COOKIE, "refresh_token=" + cookieValue);
+        return http.exchange("/auth/refresh", HttpMethod.POST, new HttpEntity<>(headers), String.class);
+    }
+
+    ResponseEntity<String> refreshWithCookieAndBody(String cookieValue, String bodyToken) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add(HttpHeaders.COOKIE, "refresh_token=" + cookieValue);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        return http.exchange("/auth/refresh", HttpMethod.POST,
+                new HttpEntity<>(Map.of("refreshToken", bodyToken), headers), String.class);
+    }
+
+    /** El valor de la cookie {@code refresh_token} que puso el servidor, o null si no puso ninguna. */
+    static String cookieValue(ResponseEntity<?> response) {
+        String header = setCookie(response);
+        return header == null ? null : header.substring("refresh_token=".length(), header.indexOf(';'));
+    }
+
+    /** La cabecera Set-Cookie completa, o null si no hay (falla si hay más de una). */
+    static String setCookie(ResponseEntity<?> response) {
+        List<String> cookies = response.getHeaders().get(HttpHeaders.SET_COOKIE);
+        if (cookies == null) {
+            return null;
+        }
+        assertThat(cookies).hasSize(1);
+        assertThat(cookies.get(0)).startsWith("refresh_token=");
+        return cookies.get(0);
     }
 
     /** Renueva con el cuerpo y espera 200. */

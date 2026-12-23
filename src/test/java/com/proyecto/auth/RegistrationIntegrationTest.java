@@ -38,6 +38,9 @@ class RegistrationIntegrationTest extends IntegrationTestBase {
         assertThat(claims.get("email")).isEqualTo("ana1@mail.com");
         assertThat(claims.getExpiration().getTime() - claims.getIssuedAt().getTime()).isEqualTo(15 * 60 * 1000);
         assertThat(response.getBody().refreshToken()).isNotBlank();
+        // ADR-0008: el mismo refresh token también viaja en la cookie HttpOnly
+        assertThat(AuthApi.cookieValue(response)).isEqualTo(response.getBody().refreshToken());
+        assertThat(AuthApi.setCookie(response)).contains("HttpOnly", "SameSite=Strict", "Path=/api/auth", "Max-Age=604800", "Secure");
     }
 
     @Test

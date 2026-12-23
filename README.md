@@ -1,7 +1,28 @@
 # auth-service
 
-Registro, login y emisión de tokens del sistema de reservas de espacios. Firma el access token con **RS256** (clave privada solo aquí) y guarda solo hashes de los refresh tokens.
+Registro, login, renovación de sesión y emisión de tokens del sistema de reservas de espacios. Firma el access token con **RS256** (clave privada solo aquí) y guarda solo hashes de los refresh tokens.
 
 - Stack: Java 17, Spring Boot 3.3, PostgreSQL (Flyway), jjwt, springdoc-openapi.
-- Documentación, historias y reglas de negocio: [project-docs](https://github.com/Microservices-Space-registration/project-docs) (reglas `RN-AUTH-*`).
-- Historias: [US-AUTH-01](https://github.com/Microservices-Space-registration/auth-service/issues/1), [US-AUTH-02](https://github.com/Microservices-Space-registration/auth-service/issues/2).
+- Documentación, historias y reglas de negocio: [project-docs](https://github.com/Microservices-Space-registration/project-docs) (reglas `RN-AUTH-*`, [ADR-0008](https://github.com/Microservices-Space-registration/project-docs/blob/main/docs/adr/0008-refresh-token-en-cookie-httponly.md)).
+- Historias: [US-AUTH-01](https://github.com/Microservices-Space-registration/auth-service/issues/1), [US-AUTH-02](https://github.com/Microservices-Space-registration/auth-service/issues/2), [US-AUTH-03](https://github.com/Microservices-Space-registration/auth-service/issues/3).
+
+## Endpoints
+
+El gateway los publica bajo `/api/auth/...`; el servicio los recibe sin `/api`. Swagger UI en `/swagger-ui.html`, contrato en `/v3/api-docs`. Los errores son `application/problem+json`.
+
+| Método y ruta | Qué hace |
+|---|---|
+| `POST /auth/register` | Crea una cuenta con rol `USER` y devuelve la sesión (201). |
+| `POST /auth/login` | Inicia sesión (200). Cinco fallos seguidos bloquean la cuenta 15 minutos (423 + `Retry-After`). |
+| `POST /auth/refresh` | Cambia un refresh token vigente por un access token y un refresh token nuevos (rotación). 401 si no sirve; si estaba usado o revocado se revoca toda su familia. |
+
+`register`, `login` y `refresh` responden `{"accessToken","refreshToken","tokenType":"Bearer","expiresIn":900}` y **además** ponen el refresh token en la cookie `refresh_token` (`HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=604800`, y `Secure` según configuración). `refresh` lee el token de esa cookie o, si no hay cookie, del cuerpo `{"refreshToken": "…"}`; si llegan ambos manda la cookie.
+
+## Configuración (variables de entorno)
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `AUTH_DB_URL`, `AUTH_DB_USER`, `AUTH_DB_PASSWORD` | PostgreSQL (la contraseña es obligatoria) | `jdbc:postgresql://postgres:5432/authdb`, `auth` |
+| `JWT_PRIVATE_KEY_FILE` | PEM PKCS#8 con la clave privada RS256 | `/run/secrets/jwt_private.pem` |
+| `COOKIE_SECURE` | Atributo `Secure` de la cookie `refresh_token`; en desarrollo sobre http debe ser `false` | `true` |
+| `AUTH_COOKIE_PATH` | `Path` de la cookie; debe coincidir con la ruta pública del gateway | `/api/auth` |

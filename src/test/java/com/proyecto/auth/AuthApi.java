@@ -61,6 +61,16 @@ final class AuthApi {
                 new HttpEntity<>(Map.of("refreshToken", bodyToken), headers), String.class);
     }
 
+    ResponseEntity<String> logoutWithCookie(String cookieValue) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add(HttpHeaders.COOKIE, "refresh_token=" + cookieValue);
+        return http.exchange("/auth/logout", HttpMethod.POST, new HttpEntity<>(headers), String.class);
+    }
+
+    ResponseEntity<String> logoutWithBody(String refreshToken) {
+        return http.postForEntity("/auth/logout", Map.of("refreshToken", refreshToken), String.class);
+    }
+
     /** El valor de la cookie {@code refresh_token} que puso el servidor, o null si no puso ninguna. */
     static String cookieValue(ResponseEntity<?> response) {
         String header = setCookie(response);

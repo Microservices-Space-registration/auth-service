@@ -93,6 +93,27 @@ public class AuthController {
         return withCookie(HttpStatus.OK, service.refresh(RefreshCookies.tokenFrom(cookie, body)));
     }
 
+    @PostMapping(path = "/logout", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Cerrar sesión (US-AUTH-04)",
+            description = "Revoca el refresh token enviado (con su familia: es la misma sesión) y borra la cookie "
+                    + "`refresh_token`. No exige access token: el refresh token es la credencial. Es idempotente: "
+                    + "responde 204 también si el token no se envía, no existe, venció o ya estaba revocado (RN-AUTH-08).")
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(required = false,
+            description = "Alternativa a la cookie para clientes que no son navegador: `{\"refreshToken\": \"…\"}`")
+    @ApiResponse(responseCode = "204", description = "Sesión cerrada, siempre; la cookie se borra con Max-Age=0",
+            headers = @Header(name = "Set-Cookie", description = "Cookie `refresh_token` vacía y vencida, con los "
+                    + "mismos Path y atributos con los que se emitió", schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "400", description = "Cuerpo JSON malformado",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+    public ResponseEntity<Void> logout(
+            @Parameter(in = ParameterIn.COOKIE, name = RefreshCookies.NAME, required = false,
+                    description = "Refresh token; es lo que envía el navegador (cookie HttpOnly)")
+            @CookieValue(name = RefreshCookies.NAME, required = false) String cookie,
+            @RequestBody(required = false) RefreshRequest body) {
+        service.logout(RefreshCookies.tokenFrom(cookie, body));
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookies.clear()).build();
+    }
+
     private ResponseEntity<AuthTokens> withCookie(HttpStatus status, AuthTokens tokens) {
         return ResponseEntity.status(status)
                 .header(HttpHeaders.SET_COOKIE, cookies.issue(tokens.refreshToken()))

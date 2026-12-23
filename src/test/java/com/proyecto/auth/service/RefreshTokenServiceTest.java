@@ -232,4 +232,72 @@ class RefreshTokenServiceTest {
             assertThat(rotation.toString()).doesNotContain(rotation.refreshToken()).contains(userId.toString());
         }
     }
+
+    @Nested
+    class Revocar {
+
+        private final UUID familyId = UUID.randomUUID();
+
+        private void stored(String raw, Instant expiresAt, Instant usedAt, Instant revokedAt) {
+            RefreshToken token = new RefreshToken(UUID.randomUUID(), UUID.randomUUID(), familyId, RefreshTokenService.hash(raw),
+                    expiresAt, NOW.minusSeconds(60));
+            ReflectionTestUtils.setField(token, "usedAt", usedAt);
+            ReflectionTestUtils.setField(token, "revokedAt", revokedAt);
+            when(repository.findByTokenHashForUpdate(RefreshTokenService.hash(raw))).thenReturn(Optional.of(token));
+        }
+
+        @Test
+        void US_AUTH_04_CA1_revocaLaFamiliaDelTokenEnviado() {
+            stored("vigente", NOW.plus(Duration.ofDays(1)), null, null);
+
+            service.revoke("vigente");
+
+            verify(repository).revokeFamily(familyId, NOW);
+        }
+
+        @Test
+        void US_AUTH_04_CA2_repetirElLogoutNoFallaNiCambiaNada() {
+            stored("ya-revocado", NOW.plus(Duration.ofDays(1)), null, NOW.minusSeconds(30));
+
+            service.revoke("ya-revocado"); // la sentencia solo toca filas sin revocar: no pisa la fecha anterior
+
+            verify(repository).revokeFamily(familyId, NOW);
+        }
+
+        @Test
+        void borde_unTokenYaRotadoTambienCierraLaSesionYAsiCaeElSucesorVivo() {
+            stored("viejo", NOW.plus(Duration.ofDays(1)), NOW.minusSeconds(5), null);
+
+            service.revoke("viejo");
+
+            verify(repository).revokeFamily(familyId, NOW);
+        }
+
+        @Test
+        void borde_unTokenVencidoSeRevocaIgual() {
+            stored("vencido", NOW.minusSeconds(1), null, null);
+
+            service.revoke("vencido");
+
+            verify(repository).revokeFamily(familyId, NOW);
+        }
+
+        @Test
+        void borde_unTokenDesconocidoNoEsUnError() {
+            when(repository.findByTokenHashForUpdate(RefreshTokenService.hash("nunca-existio"))).thenReturn(Optional.empty());
+
+            service.revoke("nunca-existio");
+
+            verify(repository, never()).revokeFamily(any(), any());
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = {"", " ", "   ", "\t", "\n"})
+        void borde_sinTokenOEnBlancoNoConsultaLaBase(String raw) {
+            service.revoke(raw);
+
+            verifyNoInteractions(repository);
+        }
+    }
 }

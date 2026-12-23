@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.proyecto.auth.TestKeys;
@@ -292,6 +293,29 @@ class AuthServiceTest {
 
             assertThatThrownBy(() -> service.refresh("nada")).isInstanceOf(InvalidRefreshTokenException.class);
             verify(users, never()).findById(any());
+        }
+
+        @Test
+        void US_AUTH_04_CA1_logoutRevocaLaFamiliaDelTokenSinNecesitarAlUsuario() {
+            RefreshToken token = new RefreshToken(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                    RefreshTokenService.hash("vigente"), NOW.plus(Duration.ofDays(1)), NOW.minusSeconds(60));
+            when(refreshRepo.findByTokenHashForUpdate(RefreshTokenService.hash("vigente"))).thenReturn(Optional.of(token));
+
+            service.logout("vigente");
+
+            verify(refreshRepo).revokeFamily(token.getFamilyId(), NOW);
+            verifyNoInteractions(users); // el logout no necesita al usuario ni emite tokens
+            verify(refreshRepo, never()).save(any());
+        }
+
+        @Test
+        void US_AUTH_04_CA2_logoutDeUnTokenDesconocidoOAusenteNoFalla() {
+            when(refreshRepo.findByTokenHashForUpdate(any())).thenReturn(Optional.empty());
+
+            service.logout("nada");
+            service.logout(null);
+
+            verify(refreshRepo, never()).revokeFamily(any(), any());
         }
 
         @Test

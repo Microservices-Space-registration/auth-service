@@ -13,6 +13,8 @@
     <java.version>17</java.version>
     <jjwt.version>0.12.6</jjwt.version>
     <springdoc.version>2.6.0</springdoc.version>
+    <!-- Boot 3.3 trae Testcontainers 1.19, cuyo cliente Docker (API 1.32) rechaza el Docker de los runners actuales -->
+    <testcontainers.version>1.21.4</testcontainers.version>
   </properties>
   <dependencies>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>

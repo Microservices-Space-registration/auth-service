@@ -1,0 +1,29 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${AUTH_DB_URL:jdbc:postgresql://postgres:5432/authdb}
+    username: ${AUTH_DB_USER:auth}
+    password: ${AUTH_DB_PASSWORD} # obligatoria: sin valor por defecto
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate # el esquema lo crea Flyway
+  mvc:
+    problemdetails:
+      enabled: true
+
+# RN-AUTH-06 y RN-AUTH-09. La clave privada es un archivo PEM PKCS#8 (nunca en el repo).
+jwt:
+  private-key-file: ${JWT_PRIVATE_KEY_FILE:/run/secrets/jwt_private.pem}
+  access-ttl: 15m
+  refresh-ttl: 7d
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

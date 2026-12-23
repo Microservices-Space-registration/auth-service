@@ -2,10 +2,14 @@ package com.proyecto.auth.web;
 
 import com.proyecto.auth.service.AccountLockedException;
 import com.proyecto.auth.service.EmailAlreadyExistsException;
+import com.proyecto.auth.service.ForbiddenException;
 import com.proyecto.auth.service.InvalidCredentialsException;
 import com.proyecto.auth.service.InvalidRefreshTokenException;
+import com.proyecto.auth.service.UnauthenticatedException;
+import com.proyecto.auth.service.UserNotFoundException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -26,10 +30,43 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         Map<String, String> errors = new LinkedHashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(e -> errors.putIfAbsent(e.getField(), e.getDefaultMessage()));
+        return invalid(errors, ex, headers, status, request);
+    }
+
+    /** Un parámetro de ruta con el formato equivocado (p. ej. un {id} que no es UUID): sin repetir lo recibido. */
+    @Override
+    protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        return invalid(Map.of(String.valueOf(ex.getPropertyName()), "tiene un formato inválido"), ex, headers, status, request);
+    }
+
+    private ResponseEntity<Object> invalid(Map<String, String> errors, Exception ex, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Hay campos inválidos");
         problem.setTitle("Datos inválidos");
         problem.setProperty("errors", errors);
         return handleExceptionInternal(ex, problem, headers, status, request);
+    }
+
+    @ExceptionHandler(UnauthenticatedException.class)
+    ProblemDetail unauthenticated(UnauthenticatedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        problem.setTitle("No autenticado");
+        return problem;
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    ProblemDetail forbidden(ForbiddenException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        problem.setTitle("Acceso denegado");
+        return problem;
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    ProblemDetail userNotFound(UserNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Usuario no encontrado");
+        return problem;
     }
 
     @ExceptionHandler(EmailAlreadyExistsException.class)

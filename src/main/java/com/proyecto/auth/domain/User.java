@@ -73,4 +73,8 @@ public class User {
         failedAttempts = 0;
         lockedUntil = null;
     }
+
+    public void changeRole(Role newRole) {
+        this.role = newRole;
+    }
 }

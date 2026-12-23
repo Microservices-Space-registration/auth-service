@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.proyecto.auth.service.AuthTokens;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -97,5 +99,33 @@ final class AuthApi {
 
     static JsonNode json(ResponseEntity<String> response) throws Exception {
         return JSON.readTree(response.getBody());
+    }
+
+    static Claims claims(String accessToken) {
+        return Jwts.parser().verifyWith(TestKeys.VALID.getPublic()).build().parseSignedClaims(accessToken).getPayload();
+    }
+
+    /** PUT /auth/users/{id}/role con las cabeceras de identidad que pondría el gateway (null = no se envía). */
+    ResponseEntity<String> changeRole(String callerId, String callerRole, String targetId, String body) {
+        HttpHeaders headers = new HttpHeaders();
+        if (callerId != null) {
+            headers.add("X-User-Id", callerId);
+        }
+        if (callerRole != null) {
+            headers.add("X-User-Role", callerRole);
+        }
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        return http.exchange("/auth/users/" + targetId + "/role", HttpMethod.PUT, new HttpEntity<>(body, headers), String.class);
+    }
+
+    /** Un ADMIN cualquiera pide cambiar el rol de {@code target}. */
+    ResponseEntity<String> changeRoleAsAdmin(UUID target, String role) {
+        return changeRole(UUID.randomUUID().toString(), "ADMIN", target.toString(), "{\"role\":\"" + role + "\"}");
+    }
+
+    AuthTokens loginOk(String email, String password) throws Exception {
+        ResponseEntity<String> response = http.postForEntity("/auth/login", Map.of("email", email, "password", password), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return JSON.readValue(response.getBody(), AuthTokens.class);
     }
 }

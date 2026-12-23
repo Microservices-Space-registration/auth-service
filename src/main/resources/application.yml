@@ -28,6 +28,10 @@ auth:
   cookie:
     secure: ${COOKIE_SECURE:true}
     path: /api/auth
+  # RN-AUTH-03: ADMIN inicial. Ambas o ninguna; vacías = sin seed; si el email ya existe no se toca.
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
 
 management:
   endpoints:

@@ -3,6 +3,7 @@ package com.proyecto.auth.web;
 import com.proyecto.auth.service.AccountLockedException;
 import com.proyecto.auth.service.EmailAlreadyExistsException;
 import com.proyecto.auth.service.InvalidCredentialsException;
+import com.proyecto.auth.service.InvalidRefreshTokenException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
@@ -42,6 +43,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail invalidCredentials(InvalidCredentialsException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
         problem.setTitle("Credenciales inválidas");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    ProblemDetail invalidRefreshToken(InvalidRefreshTokenException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        problem.setTitle("Refresh token inválido");
         return problem;
     }
 

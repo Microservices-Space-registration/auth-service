@@ -22,6 +22,10 @@ public class RefreshToken {
     private String tokenHash;
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
+    @Column(name = "used_at")
+    private Instant usedAt;
+    @Column(name = "revoked_at")
+    private Instant revokedAt;
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -42,5 +46,25 @@ public class RefreshToken {
     public UUID getFamilyId() { return familyId; }
     public String getTokenHash() { return tokenHash; }
     public Instant getExpiresAt() { return expiresAt; }
+    public Instant getUsedAt() { return usedAt; }
+    public Instant getRevokedAt() { return revokedAt; }
     public Instant getCreatedAt() { return createdAt; }
+
+    public boolean isUsed() {
+        return usedAt != null;
+    }
+
+    public boolean isRevoked() {
+        return revokedAt != null;
+    }
+
+    /** Vence en el instante exacto de {@code expiresAt}: ese segundo ya no sirve. */
+    public boolean isExpiredAt(Instant now) {
+        return !expiresAt.isAfter(now);
+    }
+
+    /** RN-AUTH-07: de un solo uso. Quien llama debe tener la fila bloqueada. */
+    public void markUsed(Instant now) {
+        this.usedAt = now;
+    }
 }

@@ -54,6 +54,9 @@ class LoginIntegrationTest extends IntegrationTestBase {
         assertThat(claims.get("email")).isEqualTo(email);
         assertThat(claims.get("role")).isEqualTo("USER");
         assertThat(claims.getExpiration().getTime() - claims.getIssuedAt().getTime()).isEqualTo(15 * 60 * 1000);
+        // ADR-0008: el mismo refresh token también viaja en la cookie HttpOnly
+        assertThat(AuthApi.cookieValue(response)).isEqualTo(response.getBody().refreshToken());
+        assertThat(AuthApi.setCookie(response)).contains("HttpOnly", "SameSite=Strict", "Path=/api/auth", "Max-Age=604800", "Secure");
         // registro + login = dos sesiones, cada una con su propia familia de refresh tokens
         assertThat(jdbc.queryForObject("""
                 SELECT count(DISTINCT family_id) FROM refresh_tokens r JOIN users u ON u.id = r.user_id

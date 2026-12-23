@@ -11,18 +11,24 @@ import static org.mockito.Mockito.when;
 
 import com.proyecto.auth.TestKeys;
 import com.proyecto.auth.config.JwtProperties;
+import com.proyecto.auth.domain.RefreshToken;
 import com.proyecto.auth.domain.Role;
 import com.proyecto.auth.domain.User;
 import com.proyecto.auth.repository.RefreshTokenRepository;
 import com.proyecto.auth.repository.UserRepository;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Date;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -219,6 +225,83 @@ class AuthServiceTest {
                     .isInstanceOf(InvalidCredentialsException.class);
             assertThat(user.getFailedAttempts()).isEqualTo(1);
             assertThat(user.isLockedAt(NOW)).isFalse();
+        }
+    }
+
+    @Nested
+    class Refresh {
+
+        private User userWith(Role role) {
+            return new User(UUID.randomUUID(), "ana@mail.com", "hash", role, NOW.minusSeconds(3600));
+        }
+
+        /** Deja un refresh token vigente de {@code user} en la "base" y el usuario consultable por id. */
+        private void validTokenOf(String raw, User user) {
+            RefreshToken token = new RefreshToken(UUID.randomUUID(), user.getId(), UUID.randomUUID(),
+                    RefreshTokenService.hash(raw), NOW.plus(Duration.ofDays(1)), NOW.minusSeconds(60));
+            when(refreshRepo.findByTokenHashForUpdate(RefreshTokenService.hash(raw))).thenReturn(Optional.of(token));
+            when(users.findById(user.getId())).thenReturn(Optional.of(user));
+        }
+
+        private Claims claims(String accessToken) {
+            return Jwts.parser().verifyWith(TestKeys.VALID.getPublic()).clock(() -> Date.from(NOW)) // el reloj de la prueba, no el real
+                    .build().parseSignedClaims(accessToken).getPayload();
+        }
+
+        @Test
+        void US_AUTH_03_CA1_devuelveAccessYRefreshNuevosParaElDuenoDelToken() {
+            User user = userWith(Role.USER);
+            validTokenOf("viejo", user);
+
+            AuthTokens tokens = service.refresh("viejo");
+
+            assertThat(claims(tokens.accessToken()).getSubject()).isEqualTo(user.getId().toString());
+            assertThat(claims(tokens.accessToken()).get("email")).isEqualTo("ana@mail.com");
+            assertThat(tokens.refreshToken()).isNotBlank().isNotEqualTo("viejo");
+            assertThat(tokens.tokenType()).isEqualTo("Bearer");
+            assertThat(tokens.expiresIn()).isEqualTo(900);
+        }
+
+        @ParameterizedTest
+        @EnumSource(Role.class)
+        void US_AUTH_03_elAccessTokenNuevoLlevaElRolQueElUsuarioTieneAhoraEnLaBase(Role current) {
+            User user = userWith(current);
+            validTokenOf("viejo", user);
+
+            assertThat(claims(service.refresh("viejo").accessToken()).get("role")).isEqualTo(current.name());
+        }
+
+        @Test
+        void US_AUTH_03_CA2_unTokenReutilizadoRevocaLaFamiliaYNoEmiteNingunAccessToken() {
+            User user = userWith(Role.USER);
+            RefreshToken used = new RefreshToken(UUID.randomUUID(), user.getId(), UUID.randomUUID(),
+                    RefreshTokenService.hash("usado"), NOW.plus(Duration.ofDays(1)), NOW.minusSeconds(60));
+            used.markUsed(NOW.minusSeconds(5));
+            when(refreshRepo.findByTokenHashForUpdate(RefreshTokenService.hash("usado"))).thenReturn(Optional.of(used));
+
+            assertThatThrownBy(() -> service.refresh("usado")).isInstanceOf(InvalidRefreshTokenException.class);
+
+            verify(refreshRepo).revokeFamily(used.getFamilyId(), NOW);
+            verify(users, never()).findById(any());
+            verify(refreshRepo, never()).save(any());
+        }
+
+        @Test
+        void US_AUTH_03_CA3_unTokenInexistenteEs401() {
+            when(refreshRepo.findByTokenHashForUpdate(any())).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.refresh("nada")).isInstanceOf(InvalidRefreshTokenException.class);
+            verify(users, never()).findById(any());
+        }
+
+        @Test
+        void borde_siElUsuarioDelTokenYaNoExisteEs401() {
+            RefreshToken orphan = new RefreshToken(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                    RefreshTokenService.hash("huerfano"), NOW.plus(Duration.ofDays(1)), NOW.minusSeconds(60));
+            when(refreshRepo.findByTokenHashForUpdate(RefreshTokenService.hash("huerfano"))).thenReturn(Optional.of(orphan));
+            when(users.findById(orphan.getUserId())).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.refresh("huerfano")).isInstanceOf(InvalidRefreshTokenException.class);
         }
     }
 }

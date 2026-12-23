@@ -41,4 +41,19 @@ public class AuthController {
     public AuthTokens register(@Valid @RequestBody RegisterRequest request) {
         return service.register(request.email(), request.password());
     }
+
+    @PostMapping("/login")
+    @Operation(summary = "Iniciar sesión (US-AUTH-02)",
+            description = "Devuelve access token RS256 (15 min) y refresh token (7 días). "
+                    + "Cinco fallos seguidos bloquean la cuenta 15 minutos (RN-AUTH-04, 05, 06, 09).")
+    @ApiResponse(responseCode = "200", description = "Sesión iniciada")
+    @ApiResponse(responseCode = "400", description = "Faltan campos o son inválidos",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "401", description = "Email o contraseña incorrectos (mismo mensaje en ambos casos)",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "423", description = "Cuenta bloqueada; la cabecera Retry-After indica los segundos de espera",
+            content = @Content(mediaType = PROBLEM, schema = @Schema(implementation = ProblemDetail.class)))
+    public AuthTokens login(@Valid @RequestBody LoginRequest request) {
+        return service.login(request.email(), request.password());
+    }
 }

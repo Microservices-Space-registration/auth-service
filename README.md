@@ -28,3 +28,4 @@ El gateway los publica bajo `/api/auth/...`; el servicio los recibe sin `/api`. 
 | `JWT_PRIVATE_KEY_FILE` | PEM PKCS#8 con la clave privada RS256 | `/run/secrets/jwt_private.pem` |
 | `COOKIE_SECURE` | Atributo `Secure` de la cookie `refresh_token`; en desarrollo sobre http debe ser `false` | `true` |
 | `AUTH_COOKIE_PATH` | `Path` de la cookie; debe coincidir con la ruta pública del gateway | `/api/auth` |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | ADMIN inicial (RN-AUTH-03): si ambas están definidas y no existe un usuario con ese email, se crea con rol `ADMIN` al arrancar. Se definen juntas o ninguna; con una sola, o con valores que no cumplen RN-AUTH-01/02 (contraseña de 8 a 72 caracteres y 72 bytes), el servicio no arranca. Si el email ya existe no se toca (no se promueve ni se cambia su contraseña). La contraseña no se registra en logs | vacías: sin seed |

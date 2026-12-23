@@ -73,6 +73,17 @@ public class AuthService {
         return tokensFor(user);
     }
 
+    /**
+     * RN-AUTH-07/08. El rol del access token nuevo sale de la base, no del token anterior, para que un cambio de
+     * rol (US-AUTH-05) llegue en la próxima renovación. Los rechazos se guardan (noRollbackFor): ver rotate().
+     */
+    @Transactional(noRollbackFor = InvalidRefreshTokenException.class)
+    public AuthTokens refresh(String refreshToken) {
+        RefreshTokenService.Rotation rotation = refreshTokens.rotate(refreshToken);
+        User user = users.findById(rotation.userId()).orElseThrow(InvalidRefreshTokenException::new);
+        return new AuthTokens(jwt.issue(user), rotation.refreshToken(), "Bearer", jwt.ttlSeconds());
+    }
+
     private AuthTokens tokensFor(User user) {
         return new AuthTokens(jwt.issue(user), refreshTokens.issueNewFamily(user.getId()), "Bearer", jwt.ttlSeconds());
     }

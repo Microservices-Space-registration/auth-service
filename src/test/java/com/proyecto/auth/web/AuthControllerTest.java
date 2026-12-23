@@ -18,6 +18,7 @@ import com.proyecto.auth.service.AuthService;
 import com.proyecto.auth.service.AuthTokens;
 import com.proyecto.auth.service.EmailAlreadyExistsException;
 import com.proyecto.auth.service.InvalidCredentialsException;
+import com.proyecto.auth.service.InvalidRefreshTokenException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -198,5 +199,78 @@ class AuthControllerTest {
     @Test
     void loginConJsonMalformadoEs400() throws Exception {
         login("{\"email\"").andExpect(status().isBadRequest());
+    }
+
+    private ResultActions refresh(String json) throws Exception {
+        return mvc.perform(post("/auth/refresh").contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    @Test
+    void US_AUTH_03_CA1_200ConAmbosTokensNuevos() throws Exception {
+        when(service.refresh("viejo")).thenReturn(new AuthTokens("acc2", "ref2", "Bearer", 900));
+
+        refresh("{\"refreshToken\":\"viejo\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("acc2"))
+                .andExpect(jsonPath("$.refreshToken").value("ref2"))
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.expiresIn").value(900));
+    }
+
+    @Test
+    void US_AUTH_03_CA2_CA3_401ProblemJsonConUnMensajeQueNoRevelaElMotivo() throws Exception {
+        when(service.refresh(any())).thenThrow(new InvalidRefreshTokenException());
+
+        refresh("{\"refreshToken\":\"usado\"}")
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(PROBLEM))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.detail").value("Refresh token inválido, vencido o revocado"))
+                .andExpect(content().string(not(containsString("usado"))));
+    }
+
+    @Test
+    void borde_sinCuerpoElServicioRecibeNullYDecideElRechazo() throws Exception {
+        when(service.refresh(null)).thenThrow(new InvalidRefreshTokenException());
+
+        mvc.perform(post("/auth/refresh")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void borde_objetoJsonVacioOTokenNuloLlegaComoNull() throws Exception {
+        when(service.refresh(null)).thenThrow(new InvalidRefreshTokenException());
+
+        refresh("{}").andExpect(status().isUnauthorized());
+        refresh("{\"refreshToken\":null}").andExpect(status().isUnauthorized());
+        verify(service, org.mockito.Mockito.times(2)).refresh(null);
+    }
+
+    @Test
+    void borde_tokenEnBlancoSePasaTalCualAlServicio() throws Exception {
+        when(service.refresh("   ")).thenThrow(new InvalidRefreshTokenException());
+
+        refresh("{\"refreshToken\":\"   \"}").andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void borde_jsonMalformadoEs400ProblemJsonYNoLlegaAlServicio() throws Exception {
+        refresh("{\"refreshToken\":").andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(PROBLEM));
+        verify(service, never()).refresh(any());
+    }
+
+    @Test
+    void borde_unCuerpoQueNoEsJsonEs415YNoLlegaAlServicio() throws Exception {
+        mvc.perform(post("/auth/refresh").contentType(MediaType.TEXT_PLAIN).content("viejo"))
+                .andExpect(status().isUnsupportedMediaType());
+        mvc.perform(post("/auth/refresh").contentType(MediaType.APPLICATION_FORM_URLENCODED).content("refreshToken=viejo"))
+                .andExpect(status().isUnsupportedMediaType());
+        verify(service, never()).refresh(any());
+    }
+
+    @Test
+    void refreshSoloAceptaPost() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/auth/refresh"))
+                .andExpect(status().isMethodNotAllowed());
     }
 }

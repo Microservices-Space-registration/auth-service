@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +19,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -30,7 +33,7 @@ class AuthServiceTest {
     private static final Instant NOW = Instant.parse("2026-01-01T10:00:00Z");
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final UserRepository users = mock(UserRepository.class);
-    private final PasswordEncoder encoder = new BCryptPasswordEncoder(4); // costo mínimo: solo acelera la prueba
+    private final PasswordEncoder encoder = spy(new BCryptPasswordEncoder(4)); // costo mínimo: solo acelera la prueba
     private final RefreshTokenRepository refreshRepo = mock(RefreshTokenRepository.class);
     private final AuthService service = new AuthService(users, encoder,
             new JwtIssuer(TestKeys.VALID.getPrivate(), clock, Duration.ofMinutes(15)),
@@ -95,6 +98,127 @@ class AuthServiceTest {
             assertThatThrownBy(() -> service.register("ana@mail.com", "Segura123"))
                     .isInstanceOf(EmailAlreadyExistsException.class);
             verify(refreshRepo, never()).save(any());
+        }
+    }
+
+    @Nested
+    class Login {
+
+        private User userWith(String password) {
+            return new User(UUID.randomUUID(), "ana@mail.com", encoder.encode(password), Role.USER, NOW.minusSeconds(3600));
+        }
+
+        private User existing(String password) {
+            User user = userWith(password);
+            when(users.findByEmailForUpdate("ana@mail.com")).thenReturn(Optional.of(user));
+            return user;
+        }
+
+        @Test
+        void US_AUTH_02_CA1_credencialesValidasDevuelvenAmbosTokens() {
+            existing("Segura123");
+
+            AuthTokens tokens = service.login("ana@mail.com", "Segura123");
+
+            assertThat(tokens.accessToken()).isNotBlank();
+            assertThat(tokens.refreshToken()).isNotBlank();
+            assertThat(tokens.expiresIn()).isEqualTo(900);
+        }
+
+        @Test
+        void normalizaElEmailAntesDeBuscar() {
+            existing("Segura123");
+            assertThat(service.login("  ANA@Mail.com ", "Segura123").accessToken()).isNotBlank();
+        }
+
+        @Test
+        void US_AUTH_02_CA4_unLoginCorrectoReiniciaElContador() {
+            User user = existing("Segura123");
+            user.registerFailure(NOW);
+            user.registerFailure(NOW);
+
+            service.login("ana@mail.com", "Segura123");
+
+            assertThat(user.getFailedAttempts()).isZero();
+        }
+
+        @Test
+        void US_AUTH_02_CA2_contrasenaIncorrectaEsCredencialesInvalidasYCuenta1() {
+            User user = existing("Segura123");
+
+            assertThatThrownBy(() -> service.login("ana@mail.com", "Equivocada1"))
+                    .isInstanceOf(InvalidCredentialsException.class);
+            assertThat(user.getFailedAttempts()).isEqualTo(1);
+            verify(refreshRepo, never()).save(any());
+        }
+
+        @Test
+        void US_AUTH_02_CA2_emailInexistenteDaLaMismaExcepcionYElMismoMensaje() {
+            existing("Segura123");
+            Throwable wrongPassword = org.assertj.core.api.Assertions.catchThrowable(
+                    () -> service.login("ana@mail.com", "Equivocada1"));
+            Throwable unknownEmail = org.assertj.core.api.Assertions.catchThrowable(
+                    () -> service.login("nadie@mail.com", "Equivocada1"));
+
+            assertThat(unknownEmail).isInstanceOf(wrongPassword.getClass()).hasMessage(wrongPassword.getMessage());
+        }
+
+        @Test
+        void RN_AUTH_04_conEmailInexistenteIgualComparaContraUnHashParaGastarElMismoTiempo() {
+            when(users.findByEmailForUpdate("nadie@mail.com")).thenReturn(Optional.empty());
+            org.mockito.Mockito.clearInvocations(encoder); // descarta la llamada del constructor
+
+            assertThatThrownBy(() -> service.login("nadie@mail.com", "Equivocada1"))
+                    .isInstanceOf(InvalidCredentialsException.class);
+            verify(encoder).matches(org.mockito.ArgumentMatchers.eq("Equivocada1"), org.mockito.ArgumentMatchers.startsWith("$2"));
+        }
+
+        @Test
+        void US_AUTH_02_CA3_elQuintoFalloSigueSiendo401PeroDejaLaCuentaBloqueada() {
+            User user = existing("Segura123");
+
+            for (int i = 1; i <= 5; i++) {
+                assertThatThrownBy(() -> service.login("ana@mail.com", "Equivocada1"))
+                        .isInstanceOf(InvalidCredentialsException.class);
+            }
+
+            assertThat(user.isLockedAt(NOW)).isTrue();
+            assertThat(user.getLockedUntil()).isEqualTo(NOW.plus(Duration.ofMinutes(15)));
+        }
+
+        @Test
+        void US_AUTH_02_CA3_conLaCuentaBloqueadaResponde423AunqueLaContrasenaSeaCorrecta() {
+            User user = existing("Segura123");
+            for (int i = 0; i < 5; i++) user.registerFailure(NOW);
+            org.mockito.Mockito.clearInvocations(encoder);
+
+            assertThatThrownBy(() -> service.login("ana@mail.com", "Segura123"))
+                    .isInstanceOfSatisfying(AccountLockedException.class,
+                            e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(15 * 60));
+            verify(encoder, never()).matches(any(), any()); // ni siquiera compara la contraseña
+            verify(refreshRepo, never()).save(any());
+            assertThat(user.getFailedAttempts()).isEqualTo(5); // un intento bloqueado no alarga el bloqueo
+        }
+
+        @Test
+        void borde_elBloqueoSeLevantaExactamenteAlVencer() {
+            User user = existing("Segura123");
+            for (int i = 0; i < 5; i++) user.registerFailure(NOW.minus(Duration.ofMinutes(15)));
+            // lockedUntil == NOW
+
+            assertThat(service.login("ana@mail.com", "Segura123").accessToken()).isNotBlank();
+            assertThat(user.getLockedUntil()).isNull();
+        }
+
+        @Test
+        void unBloqueoVencidoMasUnFalloEmpiezaDeCeroYNoVuelveABloquear() {
+            User user = existing("Segura123");
+            for (int i = 0; i < 5; i++) user.registerFailure(NOW.minus(Duration.ofMinutes(30)));
+
+            assertThatThrownBy(() -> service.login("ana@mail.com", "Equivocada1"))
+                    .isInstanceOf(InvalidCredentialsException.class);
+            assertThat(user.getFailedAttempts()).isEqualTo(1);
+            assertThat(user.isLockedAt(NOW)).isFalse();
         }
     }
 }
